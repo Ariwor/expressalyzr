@@ -1,6 +1,7 @@
 ^.*\.Rproj$
 ^\.Rproj\.user$
 ^LICENSE\.md$
-^README\.Rmd$
 ^data-raw$
 ^expressalyzr\.Rproj$
+^\.DS_Store$
+^.*\.Rcheck$
