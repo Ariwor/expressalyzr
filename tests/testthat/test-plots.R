@@ -133,6 +133,35 @@ test_that("template gate fallback renders automated gates without overlay", {
   expect_s3_class(p, "ggplot")
 })
 
+test_that("template gate fallback overlays applied automated gates and percentages", {
+  test_dir <- setup_compat_experiment()
+  on.exit(unlink(test_dir, recursive = TRUE), add = TRUE)
+
+  cs <- load_fcs(test_dir)
+  gate_designer_register_plugins()
+  result <- run_gating_template(cs, file.path(test_dir, "gt_samples.csv"),
+                                extraction_population = "singlets")
+  samples <- flowWorkspace::sampleNames(result$gs)[1:2]
+  gate_vertices <- applied_gate_page_vertices(result$gs, "cells", samples)
+
+  p <- plot_template_gate_page(
+    result$gs,
+    template_file = file.path(test_dir, "gt_samples.csv"),
+    pop = "cells",
+    samples = samples,
+    parent = "nondebris",
+    max_events = 100L
+  )
+  built <- ggplot2::ggplot_build(p)
+
+  expect_s3_class(p, "ggplot")
+  expect_false(is.null(gate_vertices))
+  expect_true(all(samples %in% as.character(gate_vertices$vertices$name)))
+  expect_true(any(vapply(built$data, function(layer) {
+    "label" %in% names(layer) && any(grepl("%$", layer$label))
+  }, logical(1L))))
+})
+
 test_that("run_pipeline no longer accepts the old plots shortcut", {
   test_dir <- setup_compat_experiment()
   on.exit(unlink(test_dir, recursive = TRUE), add = TRUE)
