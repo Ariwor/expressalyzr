@@ -560,6 +560,84 @@ gate_designer_overlay_colors <- function(n) {
   rep(colors, length.out = n)
 }
 
+gate_designer_visual_gate_specs <- function(template, channels, dims) {
+  template <- data.table::as.data.table(template)
+  if (nrow(template) == 0L) {
+    return(list())
+  }
+
+  specs <- vector("list", nrow(template))
+  for (i in seq_len(nrow(template))) {
+    row <- template[i]
+    row_dims <- gate_designer_default_dims(channels, row$dims)
+    if (!identical(row_dims, dims)) {
+      next
+    }
+
+    if (identical(row$gating_method, "boundary")) {
+      bounds <- gate_designer_row_bounds(row)
+      if (!gate_designer_bounds_are_valid(bounds)) {
+        next
+      }
+      specs[[i]] <- list(
+        row_index = i,
+        alias = row$alias,
+        type = "boundary",
+        bounds = bounds,
+        polygon = NULL
+      )
+    } else if (identical(row$gating_method, "polygon_gate")) {
+      polygon <- gate_designer_row_polygon(row)
+      if (!gate_designer_polygon_is_valid(polygon)) {
+        next
+      }
+      specs[[i]] <- list(
+        row_index = i,
+        alias = row$alias,
+        type = "polygon_gate",
+        bounds = NULL,
+        polygon = polygon
+      )
+    }
+  }
+
+  specs[!vapply(specs, is.null, logical(1L))]
+}
+
+gate_designer_overlay_gate_specs <- function(templates, template_labels,
+                                             active_index, channels, dims) {
+  if (length(templates) == 0L) {
+    return(list())
+  }
+
+  overlay_colors <- gate_designer_overlay_colors(length(templates))
+  overlays <- list()
+  for (template_index in seq_along(templates)) {
+    if (identical(template_index, active_index)) {
+      next
+    }
+
+    specs <- gate_designer_visual_gate_specs(
+      templates[[template_index]],
+      channels,
+      dims
+    )
+    if (length(specs) == 0L) {
+      next
+    }
+
+    for (spec in specs) {
+      spec$template_index <- template_index
+      spec$template_label <- template_labels[[template_index]]
+      spec$label <- paste0(spec$template_label, ": ", spec$alias)
+      spec$color <- overlay_colors[[template_index]]
+      overlays[[length(overlays) + 1L]] <- spec
+    }
+  }
+
+  overlays
+}
+
 parse_svg_polygon_path <- function(path) {
   parse_plotly_polygon_path(path)
 }
@@ -1661,34 +1739,23 @@ design_gating_template <- function(data_path,
 
       active_index <- current_template_index()
       all_templates <- template_states()
-      overlay_colors <- gate_designer_overlay_colors(length(all_templates))
-      active_alias <- input$gate_alias
       active_dims <- c(input$x_channel, input$y_channel)
-      for (template_index in seq_along(all_templates)) {
-        if (template_index == active_index) next
-        template_now <- all_templates[[template_index]]
-        if (nrow(template_now) == 0L) next
-
-        match_index <- match(active_alias, template_now$alias)
-        if (is.na(match_index)) {
-          selected_indices <- selected_row_indices()
-          candidate <- selected_indices[[template_index]]
-          if (!is.na(candidate) && candidate >= 1L &&
-              candidate <= nrow(template_now)) {
-            match_index <- candidate
-          }
-        }
-        if (is.na(match_index)) next
-
-        overlay_row <- template_now[match_index]
-        overlay_dims <- gate_designer_default_dims(channels, overlay_row$dims)
-        if (!identical(overlay_dims, active_dims)) next
-
-        overlay_color <- overlay_colors[[template_index]]
-        overlay_label <- designer_templates$template_label[[template_index]]
-        if (identical(overlay_row$gating_method, "boundary")) {
-          overlay_bounds <- gate_designer_row_bounds(overlay_row)
-          if (!gate_designer_bounds_are_valid(overlay_bounds)) next
+      overlays <- gate_designer_overlay_gate_specs(
+        all_templates,
+        designer_templates$template_label,
+        active_index,
+        channels,
+        active_dims
+      )
+      overlay_x <- numeric()
+      overlay_y <- numeric()
+      for (overlay in overlays) {
+        if (identical(overlay$type, "boundary")) {
+          overlay_bounds <- overlay$bounds
+          overlay_x <- c(overlay_x, overlay_bounds$min[[1L]],
+                         overlay_bounds$max[[1L]])
+          overlay_y <- c(overlay_y, overlay_bounds$min[[2L]],
+                         overlay_bounds$max[[2L]])
           if (is_histogram) {
             shapes <- c(shapes, list(list(
               type = "rect",
@@ -1699,18 +1766,18 @@ design_gating_template <- function(data_path,
               y0 = 0,
               y1 = 1,
               editable = FALSE,
-              line = list(color = overlay_color, width = 2),
-              fillcolor = gate_designer_rgba(overlay_color, 0.06)
+              line = list(color = overlay$color, width = 2),
+              fillcolor = gate_designer_rgba(overlay$color, 0.06)
             )))
             annotations <- c(annotations, list(list(
               x = mean(c(overlay_bounds$min[[1L]], overlay_bounds$max[[1L]])),
               y = 1,
               xref = "x",
               yref = "paper",
-              text = overlay_label,
+              text = overlay$label,
               showarrow = FALSE,
               yanchor = "bottom",
-              font = list(color = overlay_color, size = 11)
+              font = list(color = overlay$color, size = 11)
             )))
           } else {
             shapes <- c(shapes, list(list(
@@ -1722,44 +1789,45 @@ design_gating_template <- function(data_path,
               y0 = overlay_bounds$min[[2L]],
               y1 = overlay_bounds$max[[2L]],
               editable = FALSE,
-              line = list(color = overlay_color, width = 2),
-              fillcolor = gate_designer_rgba(overlay_color, 0.06)
+              line = list(color = overlay$color, width = 2),
+              fillcolor = gate_designer_rgba(overlay$color, 0.06)
             )))
             annotations <- c(annotations, list(list(
               x = overlay_bounds$max[[1L]],
               y = overlay_bounds$max[[2L]],
               xref = "x",
               yref = "y",
-              text = overlay_label,
+              text = overlay$label,
               showarrow = FALSE,
               xanchor = "left",
               yanchor = "bottom",
-              font = list(color = overlay_color, size = 11)
+              font = list(color = overlay$color, size = 11)
             )))
           }
         } else if (!is_histogram &&
-                   identical(overlay_row$gating_method, "polygon_gate")) {
-          overlay_polygon <- gate_designer_row_polygon(overlay_row)
-          if (!gate_designer_polygon_is_valid(overlay_polygon)) next
+                   identical(overlay$type, "polygon_gate")) {
+          overlay_polygon <- overlay$polygon
+          overlay_x <- c(overlay_x, overlay_polygon[, 1L])
+          overlay_y <- c(overlay_y, overlay_polygon[, 2L])
           shapes <- c(shapes, list(list(
             type = "path",
             xref = "x",
             yref = "y",
             path = gate_designer_polygon_path(overlay_polygon),
             editable = FALSE,
-            line = list(color = overlay_color, width = 2),
-            fillcolor = gate_designer_rgba(overlay_color, 0.06)
+            line = list(color = overlay$color, width = 2),
+            fillcolor = gate_designer_rgba(overlay$color, 0.06)
           )))
           annotations <- c(annotations, list(list(
             x = max(overlay_polygon[, 1L], na.rm = TRUE),
             y = max(overlay_polygon[, 2L], na.rm = TRUE),
             xref = "x",
             yref = "y",
-            text = overlay_label,
+            text = overlay$label,
             showarrow = FALSE,
             xanchor = "left",
             yanchor = "bottom",
-            font = list(color = overlay_color, size = 11)
+            font = list(color = overlay$color, size = 11)
           )))
         }
       }
@@ -1805,8 +1873,21 @@ design_gating_template <- function(data_path,
         )))
       }
 
-      x_values <- c(dt$x, bounds$min[[1L]], bounds$max[[1L]])
-      y_values <- c(dt$y, bounds$min[[2L]], bounds$max[[2L]])
+      active_polygon <- current_polygon()
+      polygon_x <- if (gate_designer_polygon_is_valid(active_polygon)) {
+        active_polygon[, 1L]
+      } else {
+        numeric()
+      }
+      polygon_y <- if (gate_designer_polygon_is_valid(active_polygon)) {
+        active_polygon[, 2L]
+      } else {
+        numeric()
+      }
+      x_values <- c(dt$x, bounds$min[[1L]], bounds$max[[1L]],
+                    polygon_x, overlay_x)
+      y_values <- c(dt$y, bounds$min[[2L]], bounds$max[[2L]],
+                    polygon_y, overlay_y)
 
       if (is_histogram) {
         p <- plotly::plot_ly(

@@ -40,6 +40,18 @@ test_that("compute_channel_stats handles all-negative values", {
   expect_equal(result$pct_positive, 0)
 })
 
+test_that("compute_channel_stats handles all-missing values", {
+  dt <- data.table::data.table(File = "s1.fcs", FL1 = c(NA_real_, NA_real_))
+  result <- compute_channel_stats(dt, "FL1")
+
+  expect_true(is.na(result$mean))
+  expect_true(is.na(result$median))
+  expect_true(is.na(result$sd))
+  expect_true(is.na(result$cv))
+  expect_true(is.na(result$pct_positive))
+  expect_true(is.na(result$dynamic_range))
+})
+
 #### test compute_scatter_stats ####
 
 test_that("compute_scatter_stats returns correct structure from example data", {
@@ -66,6 +78,24 @@ test_that("compute_scatter_stats works with custom channels", {
   result <- compute_scatter_stats(cs, channels = ch)
 
   expect_equal(unique(result$channel), ch)
+})
+
+test_that("compute_scatter_stats handles all-missing values", {
+  mat <- matrix(
+    c(1, 2, 3),
+    ncol = 1L,
+    dimnames = list(NULL, "FSC-A")
+  )
+  fr <- flowCore::flowFrame(mat)
+  flowCore::exprs(fr)[, "FSC-A"] <- NA_real_
+  fs <- flowCore::flowSet(list("sample.fcs" = fr))
+
+  result <- compute_scatter_stats(fs, "FSC-A")
+
+  expect_true(is.na(result$mean))
+  expect_true(is.na(result$median))
+  expect_true(is.na(result$sd))
+  expect_true(is.na(result$cv))
 })
 
 #### test compute_time_check ####
@@ -138,4 +168,5 @@ test_that("collect_qc returns a named list with all components", {
   expect_s3_class(result$event_counts, "data.table")
   expect_s3_class(result$scatter_stats, "data.table")
   expect_s3_class(result$channel_stats, "data.table")
+  expect_null(result$time_check)
 })

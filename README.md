@@ -239,6 +239,21 @@ Most experiments use one gating template:
 gt_samples.csv
 ```
 
+### Morphology-Based Gating
+
+Use `gt_samples.csv` for morphology gates: gates based on scatter channels such
+as `FSC-A`, `SSC-A`, and `FSC-H`. These gates define which physical events are
+kept as cells.
+
+A common morphology hierarchy is:
+
+```text
+root -> nondebris -> cells -> singlets
+```
+
+This is where you remove debris, select the main cell cloud, remove doublets,
+and, in co-cultures, separate cell types with different FSC/SSC profiles.
+
 The visual designer can edit this file before the pipeline gates all samples:
 
 ```r
@@ -261,6 +276,42 @@ In the designer, you can:
 
 Automated openCyto gates such as `density_gate`, `mixture_gate`, and
 `singletGate` remain template rows and can be edited.
+
+You can also edit `gt_samples.csv` directly. Each row is one openCyto gate with
+an alias, parent population, dimensions, gate method, and gate arguments.
+
+### Fluorescence-Based Gating
+
+Fluorescence gating uses marker channels such as `FL1-A`, `FL5-A`, or `FL11-A`.
+
+For most analyses, keep fluorescence positivity as a cutoff-derived column
+instead of making it the final openCyto population. In that workflow,
+`gt_samples.csv` extracts the morphology population, and `config.yml` uses an
+unstained control to create columns such as:
+
+```text
+FL5-A_pos
+```
+
+Example config for one unstained well:
+
+```yaml
+default:
+  controls_pattern: "Well-A1\\.fcs$"
+  controls_index: !expr c(1)
+  bg_cutoff: 0.99
+  manual_cutoff: TRUE
+```
+
+Here `FL5-A_pos` is `TRUE` when the event is above the selected background
+cutoff from the unstained control. This keeps all gated singlets in the main
+event table, so you can later calculate positive fractions or compare
+fluorescence intensity without losing the negative events.
+
+Another path is to add a fluorescence gate to `gt_samples.csv`, for
+example `singlets -> FITC`. That is useful when the exported population itself
+must be fluorescence-defined, but it is less flexible because the terminal event
+table then contains only events that pass that fluorescence gate.
 
 ## Multiple Cell Populations
 
@@ -303,6 +354,22 @@ You do not need `gating_templates` for normal single-population experiments.
 
 ## Compensation Controls
 
+Compensation is separate from both morphology gating and fluorescence
+positivity calling. It corrects fluorescence spillover between detector
+channels, and it needs appropriate controls:
+
+```text
+unstained
+single-color FITC / FL1 / FL5 / APC controls
+...
+```
+
+An unstained control alone is enough for background cutoff and positivity
+calling, but it is not enough to calculate a spillover matrix. If your
+experiment has one fluorescence channel and no meaningful spillover to correct,
+you can skip compensation and still use the unstained control for columns such
+as `FL5-A_pos`.
+
 For new experiments, the clearest workflow is to label single-color controls in
 the design CSV. The column is usually named `Channel`.
 
@@ -316,7 +383,7 @@ A3,miRFP670,APC
 ```
 
 The config tells `expressalyzr` which FCS files are controls and which design
-column contains the control label:
+column contains the compensation-control label:
 
 ```yaml
 default:
@@ -326,9 +393,9 @@ default:
   channel_map: "cytoflex"
 ```
 
-`expressalyzr` automatically matches labels such as `FITC` or `APC` to the detector channels in
-the FCS metadata, orders the controls by machine channel order, and writes a
-review table:
+`expressalyzr` automatically matches labels such as `FITC` or `APC` to the
+detector channels in the FCS metadata, orders the controls by machine channel
+order, and writes a review table:
 
 ```text
 experiment_001/experiment_001_compensation_controls.csv
@@ -350,4 +417,5 @@ population's compensation matrix and background/positivity thresholds. Blank
 `gated_population` rows remain global fallback controls for older or shared
 control designs.
 
-Older experiments and scripts can still use `controls_index`.
+Older experiments and scripts can still use `controls_index` to specify the
+order of detected controls manually.

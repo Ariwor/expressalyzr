@@ -17,7 +17,9 @@ collect_qc(gs, cs, dt, channels)
 }
 \value{
 A named list with elements: \code{event_counts}, \code{scatter_stats},
-  \code{channel_stats}, \code{time_check}.
+  \code{channel_stats}, \code{time_check}. \code{time_check} is currently
+  returned as \code{NULL}; acquisition-time QC is kept out of the report until
+  it is robust for constant or sparse Time channels.
 }
 \description{
 Convenience wrapper that runs all QC computations and returns a named list.
