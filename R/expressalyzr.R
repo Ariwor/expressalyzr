@@ -18,5 +18,6 @@ utils::globalVariables(c(
   "population", "positive", "sample_id", "Slope", "channel", "x", "y",
   "control_channel", "control_channel_normalized", "desc",
   "gated_population", "gating_template", "inferred_channel", "name",
-  "sample_match_index", "x_bin", "y_bin", ".x_plot", ".y_plot"
+  "sample_match_index", "x_bin", "y_bin", ".x_plot", ".y_plot",
+  "gate_index", "label", "label_x", "label_y", "sample"
 ))
