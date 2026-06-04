@@ -337,95 +337,135 @@ template_gate_spec <- function(row) {
   )
 }
 
-applied_gate_vertices <- function(gate, dims) {
+applied_gate_vertices <- function(gate, sample) {
+  sample <- as.character(sample)
+
   if (methods::is(gate, "rectangleGate")) {
-    gate_min <- methods::slot(gate, "min")
-    gate_max <- methods::slot(gate, "max")
-    if (!all(dims %in% names(gate_min)) || !all(dims %in% names(gate_max))) {
+    mins <- methods::slot(gate, "min")
+    maxs <- methods::slot(gate, "max")
+    dims <- names(mins)
+    if (length(dims) != 2L || any(!dims %in% names(maxs))) {
       return(NULL)
     }
-    vertices <- data.table::data.table(
-      .x_plot = c(gate_min[[dims[[1L]]]], gate_max[[dims[[1L]]]],
-                  gate_max[[dims[[1L]]]], gate_min[[dims[[1L]]]],
-                  gate_min[[dims[[1L]]]]),
-      .y_plot = c(gate_min[[dims[[2L]]]], gate_min[[dims[[2L]]]],
-                  gate_max[[dims[[2L]]]], gate_max[[dims[[2L]]]],
-                  gate_min[[dims[[2L]]]])
-    )
-    return(vertices)
-  }
 
-  if (methods::is(gate, "polygonGate")) {
+    vertices <- data.table::data.table(
+      name = sample,
+      .x_plot = c(mins[[1L]], maxs[[1L]], maxs[[1L]], mins[[1L]], mins[[1L]]),
+      .y_plot = c(mins[[2L]], mins[[2L]], maxs[[2L]], maxs[[2L]], mins[[2L]])
+    )
+  } else if (methods::is(gate, "polygonGate")) {
     boundaries <- methods::slot(gate, "boundaries")
-    if (!all(dims %in% colnames(boundaries))) {
+    dims <- colnames(boundaries)
+    if (length(dims) != 2L) {
       return(NULL)
     }
+
     vertices <- data.table::data.table(
-      .x_plot = as.numeric(boundaries[, dims[[1L]]]),
-      .y_plot = as.numeric(boundaries[, dims[[2L]]])
+      name = sample,
+      .x_plot = as.numeric(boundaries[, 1L]),
+      .y_plot = as.numeric(boundaries[, 2L])
     )
-    vertices <- vertices[is.finite(.x_plot) & is.finite(.y_plot)]
-    if (nrow(vertices) < 3L) {
-      return(NULL)
-    }
-    return(data.table::rbindlist(list(vertices, vertices[1L]),
-                                 use.names = TRUE))
+    vertices <- data.table::rbindlist(list(vertices, vertices[1L]),
+                                      use.names = TRUE)
+  } else {
+    return(NULL)
   }
 
-  NULL
+  vertices <- vertices[is.finite(.x_plot) & is.finite(.y_plot)]
+  if (nrow(vertices) < 3L) {
+    return(NULL)
+  }
+  vertices[, gate_index := sample]
+  list(dims = dims, vertices = vertices)
 }
 
-applied_gate_page_vertices <- function(gs, pop, samples, dims) {
+applied_gate_page_vertices <- function(gs, pop, samples) {
   rows <- lapply(samples, function(sample) {
     gate <- tryCatch(
       flowWorkspace::gh_pop_get_gate(gs[[sample]], pop),
-      error = function(e) NULL
+      error = function(e) {
+        tryCatch(
+          flowWorkspace::gs_pop_get_gate(gs[[sample]], pop),
+          error = function(e) NULL
+        )
+      }
     )
-    vertices <- applied_gate_vertices(gate, dims)
-    if (is.null(vertices)) {
+    if (is.null(gate) || length(gate) == 0L) {
       return(NULL)
     }
-    vertices[, name := sample]
-    vertices
+
+    if (is.list(gate)) {
+      gate <- gate[[1L]]
+    }
+    applied_gate_vertices(gate, sample)
   })
 
   rows <- Filter(Negate(is.null), rows)
   if (length(rows) == 0L) {
     return(NULL)
   }
-  data.table::rbindlist(rows, use.names = TRUE)
+
+  dims <- rows[[1L]]$dims
+  compatible <- vapply(rows, function(row) identical(row$dims, dims),
+                       logical(1L))
+  rows <- rows[compatible]
+  if (length(rows) == 0L) {
+    return(NULL)
+  }
+
+  list(
+    dims = dims,
+    vertices = data.table::rbindlist(lapply(rows, `[[`, "vertices"),
+                                     use.names = TRUE)
+  )
 }
 
-gate_percentage_labels <- function(gs, pop, gate_vertices, samples) {
-  if (is.null(gate_vertices) || nrow(gate_vertices) == 0L ||
-      !"name" %in% names(gate_vertices)) {
+gate_percentage_labels <- function(gs, pop, samples, plot_dt,
+                                   gate_vertices = NULL) {
+  event_counts <- tryCatch(compute_event_counts(gs), error = function(e) NULL)
+  if (is.null(event_counts) || !"parent_pct" %in% names(event_counts)) {
     return(NULL)
   }
-
-  counts <- tryCatch(compute_event_counts(gs), error = function(e) NULL)
-  if (is.null(counts) || !"parent_pct" %in% names(counts)) {
-    return(NULL)
-  }
-
-  labels <- counts[population == pop & sample %in% samples,
-                   .(name = sample, parent_pct)]
+  labels <- event_counts[population == pop & sample %in% samples]
   if (nrow(labels) == 0L) {
     return(NULL)
   }
 
-  centers <- gate_vertices[, .(
-    label_x = mean(range(.x_plot, finite = TRUE)),
-    label_y = mean(range(.y_plot, finite = TRUE))
-  ), by = name]
-
-  labels <- merge(labels, centers, by = "name", all.x = TRUE)
+  if (!is.null(gate_vertices) && "name" %in% names(gate_vertices)) {
+    positions <- gate_vertices[
+      ,
+      .(
+        label_x = mean(range(.x_plot, finite = TRUE)),
+        label_y = mean(range(.y_plot, finite = TRUE))
+      ),
+      by = name
+    ]
+  } else {
+    positions <- plot_dt[
+      ,
+      {
+        x_range <- range(.x_plot, na.rm = TRUE)
+        y_range <- range(.y_plot, na.rm = TRUE)
+        x_span <- diff(x_range)
+        y_span <- diff(y_range)
+        .(
+          label_x = x_range[[1L]] + if (is.finite(x_span)) 0.05 * x_span else 0,
+          label_y = y_range[[1L]] + if (is.finite(y_span)) 0.12 * y_span else 0
+        )
+      },
+      by = name
+    ]
+  }
+  labels <- merge(labels, positions, by.x = "sample", by.y = "name",
+                  all.x = FALSE, all.y = FALSE, sort = FALSE)
   labels <- labels[is.finite(parent_pct) &
                      is.finite(label_x) & is.finite(label_y)]
   if (nrow(labels) == 0L) {
     return(NULL)
   }
 
-  labels[, label := paste0(format(round(parent_pct, 1), nsmall = 1), "%")]
+  labels[, name := factor(sample, levels = samples)]
+  labels[, label := sprintf("%.1f%%", parent_pct)]
   labels
 }
 
@@ -433,7 +473,9 @@ plot_template_gate_page <- function(gs, template_file, pop, samples,
                                     parent = "root", title = NULL,
                                     max_events = 5000L, ncol = 4L) {
   row <- gate_plot_template_row(template_file, pop)
-  gate <- template_gate_spec(row)
+  template_gate <- template_gate_spec(row)
+  applied_gate <- applied_gate_page_vertices(gs, pop, samples)
+  gate_dims <- if (!is.null(applied_gate)) applied_gate$dims else template_gate$dims
   parent_cs <- gate_plot_parent_data(gs, parent)
   available_samples <- flowWorkspace::sampleNames(parent_cs)
   samples <- intersect(samples, available_samples)
@@ -444,7 +486,7 @@ plot_template_gate_page <- function(gs, template_file, pop, samples,
 
   parent_cs <- parent_cs[samples]
   dt <- cs_to_dt(parent_cs)
-  dims <- gate$dims
+  dims <- gate_dims
   missing_dims <- setdiff(dims, names(dt))
   if (length(missing_dims) > 0L) {
     stop("Gate plot channels are missing from the cytometry data: ",
@@ -467,23 +509,23 @@ plot_template_gate_page <- function(gs, template_file, pop, samples,
   }
   dt[, name := factor(name, levels = samples)]
 
-  applied_vertices <- applied_gate_page_vertices(gs, pop, samples, dims)
-  gate_vertices <- if (!is.null(applied_vertices)) {
-    applied_vertices
-  } else if (isTRUE(gate$has_overlay)) {
-    gate$vertices
+  gate_vertices <- if (!is.null(applied_gate)) {
+    applied_gate$vertices
+  } else if (isTRUE(template_gate$has_overlay)) {
+    data.table::rbindlist(lapply(samples, function(sample) {
+      vertices <- data.table::copy(template_gate$vertices)
+      vertices[, name := sample]
+      vertices[, gate_index := sample]
+      vertices
+    }), use.names = TRUE)
   } else {
     NULL
   }
   if (!is.null(gate_vertices)) {
-    if ("name" %in% names(gate_vertices)) {
-      gate_vertices[, name := factor(name, levels = samples)]
-    }
+    gate_vertices[, name := factor(as.character(name), levels = samples)]
   }
-  gate_labels <- gate_percentage_labels(gs, pop, gate_vertices, samples)
-  if (!is.null(gate_labels)) {
-    gate_labels[, name := factor(name, levels = samples)]
-  }
+
+  labels <- gate_percentage_labels(gs, pop, samples, dt, gate_vertices)
 
   pal <- expressalyzr_palette()
   if (is.null(title) || is.na(title) || !nzchar(title)) {
@@ -511,7 +553,7 @@ plot_template_gate_page <- function(gs, template_file, pop, samples,
       panel.spacing = grid::unit(1.1, "lines")
     )
 
-  if (!is.null(gate_vertices)) {
+  if (!is.null(gate_vertices) && nrow(gate_vertices) > 0L) {
     p <- p +
       ggplot2::geom_path(
         data = gate_vertices,
@@ -522,17 +564,17 @@ plot_template_gate_page <- function(gs, template_file, pop, samples,
       )
   }
 
-  if (!is.null(gate_labels)) {
+  if (!is.null(labels) && nrow(labels) > 0L) {
     p <- p +
       ggplot2::geom_label(
-        data = gate_labels,
+        data = labels,
         ggplot2::aes(x = label_x, y = label_y, label = label),
         inherit.aes = FALSE,
-        linewidth = 0,
         fill = "white",
-        alpha = 0.8,
+        alpha = 0.85,
+        linewidth = 0,
         colour = pal[["ink"]],
-        size = 3
+        size = 3.2
       )
   }
 
