@@ -637,68 +637,68 @@ for (result in gating_context) {
                  min(page_idx * gate_samples_per_page, length(gate_samples)),
                  " of ", length(gate_samples), "\n\n"))
 
-      p <- tryCatch({
-        page_gs <- result$gs[page_samples]
-        ggcyto::autoplot(page_gs, pop, bins = 35) +
-          ggcyto::ggcyto_par_set(limits = "data") +
-          facet_wrap(~ name, ncol = gate_plot_columns, scales = "free") +
-          compact_gate_axis +
-          compact_gate_y_axis +
-          scale_fill_gradientn(colours = c(pal$panel, pal$fill, pal$ink)) +
-          ggtitle(paste(context_label(result), parent, pop, sep = " - ")) +
-          theme_qc() +
-          theme(
-            aspect.ratio = 1,
-            strip.text = element_text(size = 8),
-            axis.text = element_text(size = 7),
-            axis.title = element_text(size = 9),
-            panel.spacing = grid::unit(1.1, "lines")
-          )
+      fallback <- tryCatch({
+        expressalyzr:::plot_template_gate_page(
+          result$gs,
+          template_file = result$template_file,
+          pop = pop,
+          samples = page_samples,
+          parent = parent,
+          title = paste(context_label(result), parent, pop, sep = " - "),
+          max_events = params$max_events,
+          ncol = gate_plot_columns
+        )
       }, error = function(e) e)
 
-      autoplot_error <- NULL
+      fallback_error <- NULL
       rendered <- FALSE
-      if (!inherits(p, "error")) {
+      if (!inherits(fallback, "error")) {
         rendered <- tryCatch({
-          print(p)
+          print(fallback)
           TRUE
         }, error = function(e) {
-          autoplot_error <<- e
+          fallback_error <<- e
           FALSE
         })
       } else {
-        autoplot_error <- p
+        fallback_error <- fallback
       }
 
       if (!rendered) {
-        fallback <- tryCatch({
-          expressalyzr:::plot_template_gate_page(
-            result$gs,
-            template_file = result$template_file,
-            pop = pop,
-            samples = page_samples,
-            parent = parent,
-            title = paste(context_label(result), parent, pop, sep = " - "),
-            max_events = params$max_events,
-            ncol = gate_plot_columns
-          )
+        p <- tryCatch({
+          page_gs <- result$gs[page_samples]
+          ggcyto::autoplot(page_gs, pop, bins = 35) +
+            ggcyto::ggcyto_par_set(limits = "data") +
+            facet_wrap(~ name, ncol = gate_plot_columns, scales = "free") +
+            compact_gate_axis +
+            compact_gate_y_axis +
+            scale_fill_gradientn(colours = c(pal$panel, pal$fill, pal$ink)) +
+            ggtitle(paste(context_label(result), parent, pop, sep = " - ")) +
+            theme_qc() +
+            theme(
+              aspect.ratio = 1,
+              strip.text = element_text(size = 8),
+              axis.text = element_text(size = 7),
+              axis.title = element_text(size = 9),
+              panel.spacing = grid::unit(1.1, "lines")
+            )
         }, error = function(e) e)
 
-        if (inherits(fallback, "error")) {
+        if (inherits(p, "error")) {
           cat(paste0("\n\n*Could not render gate plot for ",
                      context_label(result), " / ", pop, " page ", page_idx,
-                     ": ggcyto: ", autoplot_error$message,
-                     "; fallback: ", fallback$message, "*\n\n"))
+                     ": fallback: ", fallback_error$message,
+                     "; ggcyto: ", p$message, "*\n\n"))
           next
         }
 
         tryCatch({
-          print(fallback)
+          print(p)
         }, error = function(e) {
           cat(paste0("\n\n*Could not render gate plot for ",
                      context_label(result), " / ", pop, " page ", page_idx,
-                     ": ggcyto: ", autoplot_error$message,
-                     "; fallback: ", e$message, "*\n\n"))
+                     ": fallback: ", fallback_error$message,
+                     "; ggcyto: ", e$message, "*\n\n"))
         })
       }
     }

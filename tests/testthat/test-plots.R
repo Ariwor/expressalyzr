@@ -142,21 +142,25 @@ test_that("template gate fallback overlays applied automated gates and percentag
   result <- run_gating_template(cs, file.path(test_dir, "gt_samples.csv"),
                                 extraction_population = "singlets")
   samples <- flowWorkspace::sampleNames(result$gs)[1:2]
-  gate_vertices <- applied_gate_page_vertices(result$gs, "cells", samples)
+  gate_vertices <- applied_gate_page_vertices(result$gs, "singlets", samples)
 
   p <- plot_template_gate_page(
     result$gs,
     template_file = file.path(test_dir, "gt_samples.csv"),
-    pop = "cells",
+    pop = "singlets",
     samples = samples,
-    parent = "nondebris",
+    parent = "cells",
     max_events = 100L
   )
   built <- ggplot2::ggplot_build(p)
+  geoms <- vapply(p$layers, function(layer) class(layer$geom)[[1L]],
+                  character(1L))
 
   expect_s3_class(p, "ggplot")
   expect_false(is.null(gate_vertices))
   expect_true(all(samples %in% as.character(gate_vertices$vertices$name)))
+  expect_true("GeomPath" %in% geoms)
+  expect_true("GeomLabel" %in% geoms)
   expect_true(any(vapply(built$data, function(layer) {
     "label" %in% names(layer) && any(grepl("%$", layer$label))
   }, logical(1L))))

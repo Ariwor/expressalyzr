@@ -311,6 +311,49 @@ test_that("gate designer overlay colors are valid rgba inputs", {
   expect_match(rgba, "^rgba\\([0-9]+, [0-9]+, [0-9]+, 0.2\\)$")
 })
 
+test_that("multi-template overlays show all matching visual gates", {
+  hek_template <- data.table::data.table(
+    alias = c("hek_gate", "singlets"),
+    pop = "+",
+    parent = c("root", "hek_gate"),
+    dims = c("FSC-A,SSC-A", "FSC-A,FSC-H"),
+    gating_method = c("boundary", "singletGate"),
+    gating_args = c(
+      build_boundary_gating_args(c(1, 2), c(10, 20)),
+      ""
+    ),
+    collapseDataForGating = "",
+    groupBy = "",
+    preprocessing_method = "",
+    preprocessing_args = ""
+  )
+  tcells_template <- data.table::data.table(
+    alias = "tcells_gate",
+    pop = "+",
+    parent = "root",
+    dims = "FSC-A,SSC-A",
+    gating_method = "boundary",
+    gating_args = build_boundary_gating_args(c(30, 40), c(50, 60)),
+    collapseDataForGating = "",
+    groupBy = "",
+    preprocessing_method = "",
+    preprocessing_args = ""
+  )
+
+  overlays <- expressalyzr:::gate_designer_overlay_gate_specs(
+    templates = list(hek_template, tcells_template),
+    template_labels = c("HEK", "Tcells"),
+    active_index = 2L,
+    channels = c("FSC-A", "SSC-A", "FSC-H"),
+    dims = c("FSC-A", "SSC-A")
+  )
+
+  expect_length(overlays, 1)
+  expect_equal(overlays[[1L]]$alias, "hek_gate")
+  expect_equal(overlays[[1L]]$label, "HEK: hek_gate")
+  expect_equal(overlays[[1L]]$bounds$min, c(1, 2))
+})
+
 test_that("gate designer can be constructed without launching", {
   testthat::skip_if_not_installed("shiny")
   testthat::skip_if_not_installed("plotly")

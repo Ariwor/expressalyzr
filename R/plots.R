@@ -371,6 +371,10 @@ applied_gate_vertices <- function(gate, sample) {
     return(NULL)
   }
 
+  vertices <- vertices[is.finite(.x_plot) & is.finite(.y_plot)]
+  if (nrow(vertices) < 3L) {
+    return(NULL)
+  }
   vertices[, gate_index := sample]
   list(dims = dims, vertices = vertices)
 }
@@ -378,8 +382,13 @@ applied_gate_vertices <- function(gate, sample) {
 applied_gate_page_vertices <- function(gs, pop, samples) {
   rows <- lapply(samples, function(sample) {
     gate <- tryCatch(
-      flowWorkspace::gs_pop_get_gate(gs[[sample]], pop),
-      error = function(e) NULL
+      flowWorkspace::gh_pop_get_gate(gs[[sample]], pop),
+      error = function(e) {
+        tryCatch(
+          flowWorkspace::gs_pop_get_gate(gs[[sample]], pop),
+          error = function(e) NULL
+        )
+      }
     )
     if (is.null(gate) || length(gate) == 0L) {
       return(NULL)
@@ -411,30 +420,46 @@ applied_gate_page_vertices <- function(gs, pop, samples) {
   )
 }
 
-gate_percentage_labels <- function(gs, pop, samples, plot_dt) {
-  event_counts <- compute_event_counts(gs)
+gate_percentage_labels <- function(gs, pop, samples, plot_dt,
+                                   gate_vertices = NULL) {
+  event_counts <- tryCatch(compute_event_counts(gs), error = function(e) NULL)
+  if (is.null(event_counts) || !"parent_pct" %in% names(event_counts)) {
+    return(NULL)
+  }
   labels <- event_counts[population == pop & sample %in% samples]
   if (nrow(labels) == 0L) {
     return(NULL)
   }
 
-  positions <- plot_dt[
-    ,
-    {
-      x_range <- range(.x_plot, na.rm = TRUE)
-      y_range <- range(.y_plot, na.rm = TRUE)
-      x_span <- diff(x_range)
-      y_span <- diff(y_range)
+  if (!is.null(gate_vertices) && "name" %in% names(gate_vertices)) {
+    positions <- gate_vertices[
+      ,
       .(
-        label_x = x_range[[1L]] + if (is.finite(x_span)) 0.05 * x_span else 0,
-        label_y = y_range[[1L]] + if (is.finite(y_span)) 0.12 * y_span else 0
-      )
-    },
-    by = name
-  ]
+        label_x = mean(range(.x_plot, finite = TRUE)),
+        label_y = mean(range(.y_plot, finite = TRUE))
+      ),
+      by = name
+    ]
+  } else {
+    positions <- plot_dt[
+      ,
+      {
+        x_range <- range(.x_plot, na.rm = TRUE)
+        y_range <- range(.y_plot, na.rm = TRUE)
+        x_span <- diff(x_range)
+        y_span <- diff(y_range)
+        .(
+          label_x = x_range[[1L]] + if (is.finite(x_span)) 0.05 * x_span else 0,
+          label_y = y_range[[1L]] + if (is.finite(y_span)) 0.12 * y_span else 0
+        )
+      },
+      by = name
+    ]
+  }
   labels <- merge(labels, positions, by.x = "sample", by.y = "name",
                   all.x = FALSE, all.y = FALSE, sort = FALSE)
-  labels <- labels[!is.na(parent_pct)]
+  labels <- labels[is.finite(parent_pct) &
+                     is.finite(label_x) & is.finite(label_y)]
   if (nrow(labels) == 0L) {
     return(NULL)
   }
@@ -500,7 +525,7 @@ plot_template_gate_page <- function(gs, template_file, pop, samples,
     gate_vertices[, name := factor(as.character(name), levels = samples)]
   }
 
-  labels <- gate_percentage_labels(gs, pop, samples, dt)
+  labels <- gate_percentage_labels(gs, pop, samples, dt, gate_vertices)
 
   pal <- expressalyzr_palette()
   if (is.null(title) || is.na(title) || !nzchar(title)) {
@@ -548,6 +573,7 @@ plot_template_gate_page <- function(gs, template_file, pop, samples,
         fill = "white",
         alpha = 0.85,
         linewidth = 0,
+        colour = pal[["ink"]],
         size = 3.2
       )
   }
