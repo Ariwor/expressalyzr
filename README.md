@@ -95,11 +95,25 @@ Example usage:
 ```r
 results <- run_pipeline(
   data_path = "experiment_001",
+  view_config = FALSE,
   interactive = FALSE,
   gate_designer = FALSE,
   report = TRUE
 )
 ```
+
+For non-interactive runs, use all of these together:
+
+```r
+view_config = FALSE
+interactive = FALSE
+gate_designer = FALSE
+```
+
+The experiment folder must already contain `config.yml` and `gt_samples.csv`,
+and the config must not require manual prompts. For unattended runs, set manual
+review options such as `manual_comp` and `manual_cutoff` to `FALSE` in
+`config.yml`.
 
 You can also control other settings when calling `run_pipeline()`:
 
@@ -154,7 +168,7 @@ Rscript -e 'expressalyzr::run_pipeline("experiment_001")'
 For a finished folder that should run unattended:
 
 ```sh
-Rscript -e 'expressalyzr::run_pipeline("experiment_001", interactive = FALSE, gate_designer = FALSE)'
+Rscript -e 'expressalyzr::run_pipeline("experiment_001", view_config = FALSE, interactive = FALSE, gate_designer = FALSE)'
 ```
 
 ## Outputs
