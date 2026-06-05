@@ -182,6 +182,23 @@ test_that("fluorescence_channel_names avoids CytoFLEX-only FL matching", {
   )
 })
 
+test_that("merge IDs normalize multi-digit plate FCS names", {
+  expect_equal(
+    expressalyzr:::normalize_design_merge_id(
+      c("03-A1", "11-A1", "001-H12", "A1")
+    ),
+    c("3-A1", "11-A1", "1-H12", "A1")
+  )
+
+  expect_equal(
+    expressalyzr:::file_merge_id(
+      c("03-Well-A1.fcs", "11-Well-A1.fcs",
+        "001-Controls-H12.fcs", "Sample_A1.fcs")
+    ),
+    c("3-A1", "11-A1", "1-H12", "Sample_A1.fcs")
+  )
+})
+
 test_that("read_prompt_input reads from supplied input outside interactive R", {
   con <- textConnection("0.95")
   on.exit(close(con), add = TRUE)

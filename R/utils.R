@@ -110,6 +110,18 @@ fluorescence_channel_names <- function(channels, channel_pattern = "-A") {
   channels[!excluded]
 }
 
+normalize_design_merge_id <- function(id) {
+  gsub("^0*(\\d+)(.*)$", "\\1\\2", as.character(id))
+}
+
+file_merge_id <- function(file) {
+  gsub(
+    "^0*(\\d+)-.*-([A-Z]{1}\\d{1,2})\\.fcs$",
+    "\\1-\\2",
+    as.character(file)
+  )
+}
+
 #' Create data subdirectory.
 #'
 #' This is a utility function for creating a subdirectory for the data in the
